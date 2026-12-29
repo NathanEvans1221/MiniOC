@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### 變更 (Changed)
+
+- GitHub Actions 僅在 Windows runner 執行，README 同步說明 CI 範圍。
+
 ### 新增 (Added)
 
 - #12 至 #15 加入 OpenCode 靜態示範頁、Playwright 對照圖、指定私聊、/preview、/stop 與三平台測試流程。

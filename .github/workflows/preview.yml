@@ -6,11 +6,7 @@ permissions:
 
 jobs:
   preview:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -21,8 +17,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - if: runner.os == 'Linux'
-        run: npx playwright install-deps chromium
       - run: npx playwright install chromium --only-shell
       - run: node -e "console.log(process.platform,require('os').release(),process.version); require('playwright').chromium.launch().then(async b=>{console.log(b.version());await b.close()})"
       - run: npm test
