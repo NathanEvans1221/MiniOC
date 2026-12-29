@@ -1,45 +1,21 @@
-# Telegram AI Agent - 最小可執行版本 (MVP) 藍圖
+# MiniOC 網頁預覽原型
 
-> [!IMPORTANT]
-> **給接手開發的 AI Agent**: 
-> 這是一個全新的 Telegram Bot 中介層專案。請嚴格遵守本藍圖的架構與技術棧進行開發。
-> **不要去猜測或引入任何舊有系統的複雜隔離機制。一切以「最少代碼、最快運行」為準。**
+目標是讓人在手機上看見本機網頁的修改結果，並在同一個 Telegram 私聊繼續調整。[README](README.md) 有實測截圖和整合進度。目前主程式仍使用 MiniMax 對話。
 
-## 1. 專案目標與定位
-本專案旨在打造一個輕量級的 Telegram Bot 作為使用者介面，並在後端呼叫 `opencode` CLI 作為思考引擎。
-系統必須能在單一環境（如宿主機或單一 Docker 容器內）執行，不依賴動態生成容器。
+## 最小驗收情境
 
-## 2. 核心技術棧
-- **開發語言**: 純 **JavaScript (Node.js)** — *請勿使用 TypeScript*，以降低編譯與環境建置的複雜度。
-- **通訊模組**: `node-telegram-bot-api` (採用 Long Polling 長輪詢)。
-- **資料庫**: `better-sqlite3` (用於儲存使用者對話歷史與系統狀態)。
-- **AI 引擎**: `opencode` CLI 工具。
+1. 使用者要求把內建示範頁換成深色。電腦保存原畫面，OpenCode 根據目前頁面與需求產生候選 HTML。
+2. Playwright 在相同視窗呈現候選頁。停用腳本與外部請求，檢查頁面是否有內容及可見變化。
+3. Bot 在同一個私聊傳回前後兩張圖。送出成功後才保存新版本。若生成、渲染或傳送失敗，保留上一版。
+4. 使用者接著說「只改按鈕圓角」。第二輪必須保留第一輪配色，預覽畫面與儲存版本一致。
 
-## 3. 架構設計與執行流程
-系統簡化為「收、想、發」的線性流程。捨棄了任何跨容器通訊與複雜的排程佇列，專注於完成核心對話功能。
+## 整合邊界
 
-1. **接收訊息 (Telegram Bot)**:
-   - 監聽 Telegram 使用者訊息。
-   - 將訊息內容與對話上下文寫入 SQLite 或暫存區。
+- OpenCode 是唯一的模型入口，負責供應商認證與模型選擇。若缺少設定，提示使用者到 OpenCode 完成設定，不自動改走其他 API。
+- 在 Telegram 預覽流程接通時移除 MiniMax 直連聊天與舊 CLI 入口。更新啟動檢查、測試及文件，保留原有 SQLite 資料。
+- 第一版限定一份靜態 HTML 與內嵌 CSS。模型回傳內容，由程式寫入固定的示範檔。不要把 Telegram 訊息拼進 Shell，也不要自動核准所有工具。
+- 同一個 Bot Token 只使用一個輪詢服務。私聊授權、示範頁、模型對話及佇列必須對應，避免不同使用者共用工作內容。
+- 本機網頁不用對外開放。截圖會傳給 Telegram，頁面與需求會送給模型。不要使用私人專案或直接搬入原型的配對資料。
+- Windows 原型已驗證。macOS、Linux 的相容性待測。第一版不提供任意專案操作、網站部署或遠端終端機。
 
-2. **呼叫 AI 引擎 (單一環境 Node.js Process)**:
-   - 使用 Node.js 的 `child_process.spawn` 或 `child_process.exec`。
-   - 透過注入**環境變數**讓 `opencode` 連線至自訂大模型 (如 MinMax M2.5)：
-     確保啟動選項中包含 `MINIOC_BASE_URL` (相容位址) 與 `MINIOC_API_KEY`。
-   - 直接在背景呼叫 `npx opencode` (務必帶上 `--yes` 或相關非互動式參數，避免 CLI 卡死)。
-   - **互動機制 (Stdin & IPC)**: 將需要 AI 處理的對話上下文透過 `stdin` (標準輸入) 餵給 `opencode`，或是將 Prompt 寫入暫存檔案後讓 `opencode` 讀取。
-
-3. **處理結果與回覆**:
-   - `opencode` 執行完畢後，透過檔案系統 (寫入約定的 IPC 資料夾) 或完整的 `stdout` 攔截，取得思考結果。
-   - 將結果解析後，使用 Telegram Bot API 發送回原生對話框。
-
-## 4. 全域規則與提示詞
-為了讓 `opencode` 系統能正確理解其角色與限制，所有的代理人(Agent) 行為規範、安全限制或角色設定，統一集中存放於工作目錄下的：
-`.opencode/rules/AGENTS.md`
-- 主程式在呼叫 `opencode` 之前，應確保該檔案存在並符合最新規範。
-
-## 5. 開發步驟建議 (給開發 Agent)
-1. **初始化**: `npm init -y` 並安裝所需套件 (`node-telegram-bot-api`, `better-sqlite3`)。
-2. **實作第一階段**: 寫死一段 Prompt，從 Node.js 觸發 `opencode` 並成功拿回文字結果。
-3. **實作第二階段**: 串接 Telegram Bot 收發訊息，不接資料庫。
-4. **實作第三階段**: 加入 SQLite，為對話加入 History (歷史記憶) 功能。
+具體工作與驗收條件以 [#12](https://github.com/chiisen/MiniOC/issues/12)、[#13](https://github.com/chiisen/MiniOC/issues/13)、[#14](https://github.com/chiisen/MiniOC/issues/14)、[#15](https://github.com/chiisen/MiniOC/issues/15) 為準。

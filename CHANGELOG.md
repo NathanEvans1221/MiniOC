@@ -27,6 +27,8 @@
 
 ### 變更 (Changed)
 
+- 預覽版規劃改由 OpenCode 統一管理供應商與模型。現行 MiniMax 直連程式與啟動方式尚未變更。
+- README 加入獨立原型的網頁前後截圖與整合計畫，保留主程式的 MiniMax 啟動說明。同步更新示範頁藍圖、Telegram 排障步驟與安全檢查範圍。
 - `AGENTS.md` 全面重寫：改以 MiniMax API 直連架構為準，移除 OpenCode CLI、`IPC_DIR`、`OPENCODE_PATH` 等已不存在的說明，並補上架構要點與現行測試現況。
 - `SECURITY_TODO.md` 改為狀態清單，標記已解決項目（命令注入、速率限制、輸入驗證、鎖檔安全）並保留待處理項目。
 - `README.md` 更新環境變數表與專案結構。

@@ -44,7 +44,7 @@ Invoke-RestMethod "https://api.telegram.org/bot$env:TOKEN/getMe"
 
 - [ ] `getMe` 成功
 - [ ] `getWebhookInfo` 顯示沒有殘留 webhook
-- [ ] `getUpdates` 成功（若回 409 代表有另一個實例正在使用同一個 token）
+- [ ] 確認沒有其他服務使用同一個 Token 輪詢，包括獨立預覽原型。只有在所有輪詢都停止後，才手動測試 `getUpdates`。回應可能含私人訊息，請勿公開。
 
 **驗證命令**：
 
@@ -58,8 +58,7 @@ Invoke-RestMethod "https://api.telegram.org/bot$env:TOKEN/getUpdates?timeout=1"
 1. 確認沒有第二個 MiniOC 實例：本專案的鎖檔會拒絕重複啟動，並在日誌印出佔用鎖檔的 PID。
 2. 確認沒有其他程式使用同一個 token（其他終端機、背景 node 行程、其他機器）。
 3. 若前次為非正常關閉，Telegram 伺服器端連線可能尚未超時，等待約 30 秒至數分鐘。
-4. 向 Bot 發送 `/reset`，強制刷新 webhook 與更新佇列。
-5. 必要時以 @BotFather 重新產生 token。
+4. 確認 webhook 狀態及唯一的輪詢程序後再重啟。不要用 `/reset` 搶回連線，這個指令會影響待收更新。
 
 ---
 
@@ -92,7 +91,7 @@ npm start
 
 1. 對 Bot 發送幾則訊息。
 2. 確認資料庫有資料：`data/conversation.db` 的 `conversations` 表。
-3. `npm start` 重啟 Bot。
+3. 先用 Ctrl+C 停止 Bot，待程序結束後再執行 `npm start`。
 4. 再次查詢資料表 → 資料應仍在。
 5. 追問前文 → 模型應能回答。
 
@@ -117,7 +116,7 @@ node src/chat.js "你好"
 ### 409 Conflict
 **原因**：同一個 Bot Token 被多個實例同時使用。
 
-**解決**：見上方 Phase 3 的排查順序。本專案已內建自動復原機制，若日誌出現自動復原失敗，代表外部確實仍有實例持續佔用連線。
+**解決**：見上方 Phase 3 的排查順序。自動復原失敗時，仍須確認輪詢與 webhook 狀態。
 
 ### ESOCKETTIMEDOUT
 **原因**：網路連線逾時。
