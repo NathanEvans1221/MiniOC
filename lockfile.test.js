@@ -67,6 +67,25 @@ describe('lockfile.js', () => {
     });
 
     describe('acquireLock', () => {
+        test('不可移除另一個程序尚未寫完的鎖', () => {
+            fs.writeFileSync(lockFile, '');
+            expect(acquireLock(lockFile)).toBe(false);
+            expect(fs.readFileSync(lockFile, 'utf8')).toBe('');
+        });
+
+        test('檢查後另一個程序搶先建立鎖時，不可覆寫該鎖', () => {
+            const check = jest.spyOn(fs, 'existsSync').mockImplementationOnce(() => {
+                fs.writeFileSync(lockFile, '4321');
+                return false;
+            });
+            try {
+                expect(acquireLock(lockFile)).toBe(false);
+                expect(fs.readFileSync(lockFile, 'utf8')).toBe('4321');
+            } finally {
+                check.mockRestore();
+            }
+        });
+
         test('沒有鎖檔時應成功取得鎖並寫入 JSON', () => {
             expect(acquireLock(lockFile)).toBe(true);
 

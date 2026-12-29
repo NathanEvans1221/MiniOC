@@ -55,7 +55,10 @@ npx playwright install chromium --only-shell
 | 平台 | 驗證範圍 |
 | --- | --- |
 | Windows | Node.js 24.23.0、OpenCode 2.6.7、Playwright 1.66.1、Chromium 161.0.8219.4。模擬私聊完成換色、改按鈕、預覽及停止。 |
-| macOS、Linux | [CI](https://github.com/chiisen/MiniOC/actions/workflows/preview.yml) 驗證安裝、瀏覽器與模擬流程。未驗證真實 OpenCode 呼叫。 |
+| macOS 26.7.3 arm64 | Node.js 24.24.0、Chromium 161.0.8219.4。乾淨安裝、瀏覽器和模擬流程通過。 |
+| Ubuntu 26.04.1 LTS | Node.js 24.24.0、Chromium 161.0.8219.4。乾淨安裝、瀏覽器和模擬流程通過。 |
+
+[三平台 CI 紀錄](https://github.com/chiisen/MiniOC/actions/workflows/preview.yml) 使用模擬的 Telegram 與模型。macOS 和 Linux 尚未實測真實 OpenCode。
 
 `src/index.js` 管理程序，`src/bot.js` 管理私聊與工作副本，`src/ai.js` 呼叫 OpenCode，`src/preview.js` 負責截圖。
 

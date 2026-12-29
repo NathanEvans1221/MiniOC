@@ -19,7 +19,8 @@ async function capture(browser, html) {
         const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
         const ctx = canvas.getContext('2d');
         ctx.drawImage(bitmap, 0, 0);
-        const pixels = new Uint32Array(ctx.getImageData(0, 0, bitmap.width, bitmap.height).data.buffer);
+        const imageData = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+        const pixels = new Uint32Array(imageData.data.buffer);
         return pixels.some(p => p !== pixels[0]);
     }, image.toString('base64'));
     if (!visible) throw Error('blank');

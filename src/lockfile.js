@@ -62,6 +62,11 @@ function acquireLock(lockFile) {
 
         if (fs.existsSync(lockFile)) {
             const lock = readLockFile(lockFile);
+            // 另一個程序可能剛建立空檔，尚未寫完 PID，不能視為過期鎖。
+            if (!lock || !Number.isSafeInteger(lock.pid) || lock.pid <= 0) {
+                logger.warn('無法確認鎖檔擁有者，請確認沒有其他程序後再重試。');
+                return false;
+            }
 
             if (lock && isProcessAlive(lock.pid)) {
                 logger.error(`偵測到另一個 MiniOC 實例正在執行（PID ${lock.pid}${lock.startedAt ? `，啟動於 ${lock.startedAt}` : ''}）。`);
@@ -74,11 +79,12 @@ function acquireLock(lockFile) {
             fs.unlinkSync(lockFile);
         }
 
+        // 由檔案系統排他建立，避免覆寫檢查後才出現的鎖。
         fs.writeFileSync(lockFile, JSON.stringify({
             pid: process.pid,
             startedAt: new Date().toISOString(),
             cwd: process.cwd()
-        }, null, 2));
+        }, null, 2), { flag: 'wx' });
 
         logger.info(`Lock acquired, PID: ${process.pid}`);
         return true;

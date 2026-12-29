@@ -21,6 +21,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium --only-shell
+      - if: runner.os == 'Linux'
+        run: npx playwright install-deps chromium
+      - run: npx playwright install chromium --only-shell
       - run: node -e "console.log(process.platform,require('os').release(),process.version); require('playwright').chromium.launch().then(async b=>{console.log(b.version());await b.close()})"
       - run: npm test
