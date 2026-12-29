@@ -1,81 +1,23 @@
 # AGENTS.md - MiniOC 專案指南
 
-> [!IMPORTANT]
-> 本文件包含在此代碼庫上工作的 AI 代理的指南。若內容與程式碼不符，以程式碼為準，並請一併更新本文件。
-> 最後對應架構：MiniMax API 直連（不在本專案中使用 OpenCode CLI）。
-
 ## 1. 專案概述
 
-MiniOC 是一個 Telegram AI 對話機器人，直接呼叫 **MiniMax 官方 Chat Completion API**。使用：
-
-- **執行環境**：Node.js v24（CommonJS 模組，**非 TypeScript**）
-- **資料庫**：SQLite（better-sqlite3）
-- **機器人**：node-telegram-bot-api（Long Polling）
-- **設定**：dotenv
+MiniOC 用 Telegram 私聊修改一個內建靜態頁並比較截圖。Node.js 24、CommonJS、OpenCode CLI、Playwright 和 node-telegram-bot-api。以實際程式為準，修改時同步文件。
 
 ## 2. 安裝與執行
 
-```bash
-npm install
-```
-
-若在 Windows 上遇到 SQLite 原生模組建置錯誤：
-
-```bash
-npm rebuild better-sqlite3
-```
-
-### 執行
-
-```bash
-npm run dev     # 監視檔案變更自動重啟（--watch）
-npm start       # 正常啟動
-npm test        # 執行 Jest 測試套件
-```
-
-### 單次 API 驗證（不啟動 Telegram）
-
-```bash
-node src/chat.js "你好"
-```
-
-此指令會載入 `.env` 並實際呼叫 MiniMax API，是驗證金鑰與端點設定最快的方式。
+執行 `npm ci`、`npx playwright install chromium --only-shell`。按 README 設定後用 `npm start` 或 `npm run dev`。不得在測試中啟動真實 Telegram 輪詢。
 
 ## 3. 環境變數
 
-| 變數 | 必填 | 預設值 | 說明 |
-|------|------|--------|------|
-| `TELEGRAM_BOT_TOKEN` | ✅ | — | 由 @BotFather 取得 |
-| `MINIOC_API_KEY` | ✅ | — | MiniMax API 金鑰 |
-| `MINIOC_BASE_URL` | | `https://api.minimax.io` | API 端點。路徑前綴、連接埠與 http/https 都會被保留 |
-| `MINIOC_MODEL` | | `MiniMax-M3` | 推論模型 |
-| `CLEAR_HISTORY_ON_START` | | `false` | 設為 `true` 時啟動會清空所有對話 |
-| `MAX_MESSAGE_LENGTH` | | `4000` | 單則訊息長度上限（字元） |
-| `RATE_LIMIT_WINDOW_MS` | | `60000` | 速率限制視窗（毫秒） |
-| `RATE_LIMIT_MAX_REQUESTS` | | `10` | 單一使用者於單一視窗的訊息數上限 |
-
-- `.env` 已列入 `.gitignore`，**絕對不要**提交。
-- 新增環境變數時，必須同步更新 `.env.example`。
+必填 TELEGRAM_BOT_TOKEN、TELEGRAM_CHAT_ID。選填 OPENCODE_BIN、MAX_MESSAGE_LENGTH（4000）、RATE_LIMIT_WINDOW_MS（60000）、RATE_LIMIT_MAX_REQUESTS（10）。新增設定時同步本節、README 和 .env.example。不得提交 .env。
 
 ## 4. 專案結構
 
-```text
-MiniOC/
-├── src/
-│   ├── index.js      # 進入點：檔案鎖、資料庫初始化、生命週期管理
-│   ├── bot.js        # Telegram 連線、訊息處理、409 容錯、速率限制
-│   ├── ai.js         # MiniMax API 整合與 messages 建構
-│   ├── db.js         # SQLite 對話歷史 CRUD
-│   ├── ratelimit.js  # 滑動視窗速率限制與序列佇列
-│   ├── lockfile.js   # 單一實例鎖檔（安全檢查）
-│   ├── chat.js       # 終端機單次驗證工具
-│   └── logger.js     # 標準化日誌模組
-├── data/             # 資料庫、鎖檔、日誌（gitignore）
-├── *.test.js         # Jest 測試（置於專案根目錄）
-├── package.json
-├── CHANGELOG.md
-└── README.md
-```
+- src/index.js 管理訊號與鎖檔，src/bot.js 依序拉取及處理更新。
+- src/ai.js 呼叫 OpenCode，src/preview.js 產生圖片。
+- demo/index.html 為唯讀初始頁，demo/opencode.json 限制工具。工作副本在 data/index.html。
+- src/db.js 和 db.test.js 保留舊版資料存取與測試。預覽服務不初始化、不遷移、不清除舊庫。
 
 ## 5. 測試
 
@@ -128,28 +70,13 @@ npx jest db.test.js -t "名稱"  # 單一測試
 
 ### 生命週期只有一個擁有者
 
-`src/index.js` 是唯一註冊 `SIGINT` / `SIGTERM` 的地方，關閉順序固定為：
-**停止 polling → 關閉資料庫 → 釋放鎖檔**。
+只有 src/index.js 註冊訊號處理器。收到訊號時讓進行中的工作完成，停止輪詢後釋放鎖檔。不可用 PID 強制終止其他行程，PID 可能被回收。
 
-**不要在 `src/bot.js` 或其他模組註冊訊號處理器**，否則會產生重複處理與「資料庫已關閉後仍寫入」的競態。`bot.js` 只匯出 `stopBot()` 供 `index.js` 呼叫。
+### 模型與 Telegram
 
-### 鎖檔絕不主動終止其他行程
+一個 Token 只能有一個輪詢者。先檢查指定私聊與傳送者。不可拼接 Shell、全域自動核准，或把模型輸出作為指令。不要記錄 Token、私聊內容或 CLI 原始例外。只傳送固定短訊和圖片，兩張圖送出後才保存。截圖時阻擋外部請求及頁面腳本。
 
-`data/bot.lock` 為 JSON（`pid` / `startedAt` / `cwd`），由 `src/lockfile.js` 管理。
-
-因為作業系統會回收重用 PID，**不得**改回「讀到 PID 就 `SIGKILL`」的行為——那可能殺掉無關的行程。現行策略是：確認對方已不存在才清除鎖檔，偵測到存活實例則拒絕啟動（fail closed）。
-
-### 對話歷史
-
-- `src/index.js` 預設**不**清空歷史，僅在 `CLEAR_HISTORY_ON_START=true` 時清空。
-- `src/db.js` 的 `getChatHistory` 回傳「最近」N 筆並依由舊到新排序，內部以 `id` 排序（`CURRENT_TIMESTAMP` 僅秒級解析度，同一秒內排序不穩定）。
-- `src/ai.js` 的 `buildMessages` 負責把歷史與當前訊息組成 `messages` 陣列；這是最終送給模型的內容。
-
-### Telegram 輸出
-
-模型輸出未經轉義，可能含不成對的 Markdown 字元。`src/bot.js` 的 `sendReply` 會先嘗試 `parse_mode: 'Markdown'`，解析失敗時退回純文字重送，並依 Telegram 長度上限切分訊息。修改輸出邏輯時請保留這些保護。
-
-## 8. 資料庫架構
+## 8. 舊版資料庫架構
 
 ```sql
 CREATE TABLE conversations (
@@ -182,4 +109,4 @@ CREATE INDEX idx_timestamp ON conversations(timestamp);
 - 不支援 TypeScript
 - 不支援 Docker（相關設定已移除）
 - 未使用連接池，單一 SQLite 檔案
-- 速率限制與序列佇列為純記憶體實作，行程重啟即歸零
+- 速率限制與模型對話識別碼為純記憶體實作，行程重啟即歸零

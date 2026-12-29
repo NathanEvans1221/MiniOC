@@ -4,9 +4,6 @@
 
 人在外面，電腦上的 AI 改好了首頁，卻只給你一個手機打不開的 `localhost` 網址。MiniOC 想解決的就是這一步。讓電腦上的瀏覽器把畫面截下來，傳回同一個聊天室，你看完就能接著改。
 
-> [!IMPORTANT]
-> **網頁預覽已在 Windows 獨立原型驗證，尚未整合到此儲存庫。** 目前下載 `main` 可執行 [MiniMax 對話機器人](#chat)。下方是原型的實測畫面。
-
 ## 在手機上看一次修改
 
 > 把首頁換成深藍色背景，文字改成白色，按鈕和右邊的圖案改成淡紫色。
@@ -19,64 +16,47 @@
 
 原型由 OpenCode 產生單頁 HTML 和 CSS，Playwright 用相同視窗擷取前後畫面，再由 Telegram Bot 傳回兩張圖。手機收到的是截圖，網站不必對外開放。開發電腦需要保持連線，修改需求與頁面內容會交給設定的模型處理。
 
-## 預覽功能的開發進度
+## 快速開始
 
-第一版只處理一個內建示範頁。預覽功能整合後，MiniOC 將移除 MiniMax 直連聊天，統一使用 OpenCode 已設定的供應商與模型。想換模型時，在 OpenCode 裡調整即可，無須在 MiniOC 另填模型金鑰。
+需要 Node.js 24、已登入供應商的 OpenCode CLI、專用的 Telegram Bot，以及可執行 Chromium 的電腦。不需要對外開放連接埠。
 
-| 工作 | 完成時可以驗證什麼 |
+1. 在 [OpenCode](https://opencode.ai/docs/) 中設定供應商與模型，在終端機確認 `opencode --version`。此版本以 OpenCode 2.6.7 驗證。
+2. 在專案根目錄執行以下指令。Linux 如果缺少系統套件，可在安裝指令加上 `--with-deps`。
+
+```sh
+npm ci
+npx playwright install chromium --only-shell
+```
+
+3. 複製 [`.env.example`](.env.example) 為 `.env`。保留已有的 Token，填入以下兩欄。模型金鑰只在 OpenCode 設定。
+4. 執行 `npm start`，等一秒後私訊 Bot 傳送 `/preview`。試著說「把背景改成墨綠色」，看圖後接著說「保留顏色，按鈕改成開始探索」。
+
+| 設定 | 用途 |
 | --- | --- |
-| [#12 接續修改](https://github.com/chiisen/MiniOC/issues/12) | 第二次只改按鈕，第一次選的配色仍在。 |
-| [#13 畫面對照](https://github.com/chiisen/MiniOC/issues/13) | 截圖尺寸一致，空白頁或畫面沒變時會提示。 |
-| [#14 Telegram 私聊](https://github.com/chiisen/MiniOC/issues/14) | 同一個聊天室能交辦、看圖、追問，失敗時保留上一版。 |
-| [#15 跨平台驗證](https://github.com/chiisen/MiniOC/issues/15) | 公開 Windows、macOS、Linux 各自的安裝與實測結果。 |
+| TELEGRAM_BOT_TOKEN | 必填。從 [BotFather](https://t.me/BotFather) 取得。 |
+| TELEGRAM_CHAT_ID | 必填。只接受這個私人聊天室的正整數 ID，非使用者名稱。 |
+| OPENCODE_BIN | 選填。找不到 OpenCode 時填執行檔完整路徑。Windows 請指定原生 opencode.exe。 |
+| MAX_MESSAGE_LENGTH | 修改需求的長度上限，預設 4000。 |
+| RATE_LIMIT_WINDOW_MS / RATE_LIMIT_MAX_REQUESTS | 預設在 60000 毫秒內最多接受 10 次操作。 |
 
-<a id="chat"></a>
+第一次取得 ID 時，先停止使用這個 Bot 的所有輪詢服務，私訊 Bot 後使用 [getUpdates](https://core.telegram.org/bots/api#getupdates) 核對自己的 `message.chat.id`。不要公開回應或含 Token 的網址。
 
-## 目前可執行的 MiniMax 對話機器人
+## 使用限制
 
-以下指令與環境變數僅適用於目前的對話版本。
+- 一個 Bot、一個私人聊天室、一份示範頁。請先停止使用相同 Token 的其他服務。啟動當秒與更早的訊息會略過。
+- `/preview` 看目前畫面，`/stop` 在先前工作完成後停止整個服務。重新啟動保留頁面，模型對話重新開始。
+- [初始頁](demo/index.html) 只用 HTML 和內嵌 CSS。截圖視窗為 1000 × 620，禁用網頁腳本與外部請求。送出兩張圖後保存到 `data/index.html`。舊聊天資料庫不會被讀寫。
+- 修改需求與頁面內容會送到模型，可能產生費用。只用示範資料，詳見 [使用範圍](SECURITY_TODO.md)。
 
-準備 Node.js 24、[@BotFather](https://t.me/BotFather) 核發的 Telegram Bot Token，以及 MiniMax API 金鑰。此版本直接呼叫 MiniMax，不需要 OpenCode、Playwright 或 Docker。
+## 測試與架構
 
-1. 在專案根目錄執行 `npm ci`。若 Windows 的 SQLite 原生模組載入失敗，可試 `npm rebuild better-sqlite3`。
-2. 複製 [`.env.example`](.env.example) 為 `.env`，填入 `TELEGRAM_BOT_TOKEN` 與 `MINIOC_API_KEY`。已有設定時請保留原檔。
-3. 確認沒有其他程式使用同一個 Token 輪詢，執行 `npm start`，再私訊你的 Bot。
+執行 `npm test`。測試模擬 Telegram 和模型，使用真正的 Chromium，不需要憑證。
 
-> [!CAUTION]
-> 主程式以使用者 ID 保存對話，私聊與群組可能共用上下文。日誌也可能含訊息片段。請用私人測試 Bot，避免傳送機密。若獨立原型正在使用同一個 Token，請先停止其中一方。
-
-<details>
-<summary>環境變數與對話記錄</summary>
-
-| 變數 | 預設值 | 用途 |
-| --- | --- | --- |
-| `TELEGRAM_BOT_TOKEN` | 必填 | Telegram Bot 憑證 |
-| `MINIOC_API_KEY` | 必填 | MiniMax API 金鑰 |
-| `MINIOC_BASE_URL` | `https://api.minimax.io` | 可指定代理，保留協定、連接埠和路徑前綴 |
-| `MINIOC_MODEL` | `MiniMax-M3` | 推論模型 |
-| `CLEAR_HISTORY_ON_START` | `false` | 設成 `true` 會在啟動時清空所有人的對話 |
-| `MAX_MESSAGE_LENGTH` | `4000` | 單則訊息長度上限 |
-| `RATE_LIMIT_WINDOW_MS` | `60000` | 滑動視窗長度，單位為毫秒 |
-| `RATE_LIMIT_MAX_REQUESTS` | `10` | 每位使用者在視窗內的請求上限 |
-
-對話保存在 `data/conversation.db`。每次請求會帶入最近 20 筆歷史訊息。端點已包含 `/v1/text/chatcompletion_v2` 時不再重複附加。
-
-</details>
-
-<details>
-<summary>開發、測試與連線排查</summary>
-
-| 指令 | 用途 |
+| 平台 | 驗證範圍 |
 | --- | --- |
-| `npm run dev` | 監聽檔案變更並重啟 Bot |
-| `node src/chat.js "你好"` | 不啟動 Telegram，實際呼叫 MiniMax，會使用模型額度 |
-| `npm test` | 執行 Jest 測試 |
-| `npm run test:watch` | 監聽測試變更 |
+| Windows | Node.js 24.23.0、OpenCode 2.6.7、Playwright 1.66.1、Chromium 161.0.8219.4。模擬私聊完成換色、改按鈕、預覽及停止。 |
+| macOS、Linux | [CI](https://github.com/chiisen/MiniOC/actions/workflows/preview.yml) 驗證安裝、瀏覽器與模擬流程。未驗證真實 OpenCode 呼叫。 |
 
-`src/index.js` 管理啟動與關閉，`src/bot.js` 處理 Telegram 訊息，`src/ai.js` 呼叫 MiniMax，`src/db.js` 管理 SQLite。完整結構見 [開發指南](AGENTS.md)。
+`src/index.js` 管理程序，`src/bot.js` 管理私聊與工作副本，`src/ai.js` 呼叫 OpenCode，`src/preview.js` 負責截圖。
 
-`/reset` 會重啟輪詢並處理待收更新，不會清空對話。`/test409` 會觸發連線復原測試。兩者都會干擾收訊，只適合在測試 Bot 排障時使用。
-
-</details>
-
-[Telegram 排障](TELEGRAM_VERIFY.md) · [安全檢查](SECURITY_TODO.md) · [變更紀錄](CHANGELOG.md) · [MIT 授權](LICENSE)
+[操作與排障](TELEGRAM_VERIFY.md) · [流程](AI_MVP_BLUEPRINT.md) · [開發指南](AGENTS.md) · [變更紀錄](CHANGELOG.md) · [MIT 授權](LICENSE)

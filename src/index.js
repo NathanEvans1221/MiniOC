@@ -1,89 +1,45 @@
-require('dotenv').config();
-const path = require('path');
-const logger = require('./logger');
+const path = require('node:path');
+
+require('dotenv').config({ quiet: true });
+const TelegramBot = require('node-telegram-bot-api');
+
+const { runBot } = require('./bot');
 const { acquireLock, releaseLock } = require('./lockfile');
-const { initBot, stopBot } = require('./bot');
-const { initDatabase, clearAllConversations, closeDatabase } = require('./db');
-
-const LOCK_FILE = path.join(process.cwd(), 'data', 'bot.lock');
-
-let shuttingDown = false;
-
-/**
- * 唯一的關閉流程：停止 polling → 關閉資料庫 → 釋放鎖檔。
- * 順序固定，避免在資料庫已關閉後仍有訊息處理正在寫入。
- */
-async function shutdown(signal) {
-    if (shuttingDown) {
-        return;
-    }
-    shuttingDown = true;
-
-    logger.info(`${signal} received, shutting down...`);
-
-    await stopBot();
-    closeDatabase();
-    releaseLock(LOCK_FILE);
-
-    process.exit(0);
-}
+const logger = require('./logger');
 
 async function main() {
-    logger.info('========================================');
-    logger.info('Starting Telegram AI Agent...');
-    logger.info('========================================');
-    
-    if (!acquireLock(LOCK_FILE)) {
-        logger.error('Could not acquire lock, exiting');
-        process.exit(1);
+    const token = process.env.TELEGRAM_BOT_TOKEN;
+    const owner = Number(process.env.TELEGRAM_CHAT_ID);
+    if (!token || !Number.isSafeInteger(owner) || owner <= 0) {
+        logger.error('請設定 TELEGRAM_BOT_TOKEN 與正整數 TELEGRAM_CHAT_ID。');
+        process.exitCode = 1;
+        return;
     }
-    
-    process.on('exit', () => {
-        releaseLock(LOCK_FILE);
-    });
-    process.on('SIGINT', () => {
-        shutdown('SIGINT').catch((e) => {
-            logger.error('Shutdown failed', e);
-            process.exit(1);
-        });
-    });
-    process.on('SIGTERM', () => {
-        shutdown('SIGTERM').catch((e) => {
-            logger.error('Shutdown failed', e);
-            process.exit(1);
-        });
-    });
-
+    const dir = path.resolve(__dirname, '../data');
+    const lock = path.join(dir, 'bot.lock');
+    if (!acquireLock(lock)) {
+        process.exitCode = 1;
+        return;
+    }
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
     try {
-        initDatabase();
+        // 僅由 runBot 拉取更新，避免套件自動輪詢與手動輪詢競爭。
+        const bot = new TelegramBot(token, {
+            polling: false, filepath: false, request: { timeout: 30000 },
+        });
+        logger.info('MiniOC 正在等待指定私聊的訊息。');
+        await runBot(bot, owner, dir, controller.signal);
     } catch (error) {
-        logger.error('Failed to initialize database', error);
-        logger.error('Possible causes: SQLite not installed, data folder permission issue, or disk full');
-        logger.error('Solution: Check data folder permissions and reinstall dependencies');
-        releaseLock(LOCK_FILE);
-        process.exit(1);
+        logger.error(error.response?.statusCode === 409
+            ? 'Telegram 409，請檢查其他輪詢服務與 webhook。'
+            : 'Bot 已停止，請檢查 Telegram 憑證、網路與資料目錄。');
+        process.exitCode = 1;
+    } finally {
+        releaseLock(lock);
     }
-
-    // 預設保留既有對話；僅在明確設定時才清空
-    if (process.env.CLEAR_HISTORY_ON_START === 'true') {
-        logger.warn('CLEAR_HISTORY_ON_START=true，正在清空所有既有對話');
-        try {
-            clearAllConversations();
-        } catch (error) {
-            logger.error('Failed to clear conversations', error);
-        }
-    }
-
-    try {
-        await initBot();
-    } catch (error) {
-        logger.error('Failed to initialize bot', error);
-        releaseLock(LOCK_FILE);
-        closeDatabase();
-        process.exit(1);
-    }
-    
-    logger.success('Bot started and listening for messages');
 }
 
 main();

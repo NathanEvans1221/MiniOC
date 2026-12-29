@@ -1,0 +1,26 @@
+name: Preview
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium --only-shell
+      - run: node -e "console.log(process.platform,require('os').release(),process.version); require('playwright').chromium.launch().then(async b=>{console.log(b.version());await b.close()})"
+      - run: npm test

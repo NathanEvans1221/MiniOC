@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### 新增 (Added)
+
+- #12 至 #15 加入 OpenCode 靜態示範頁、Playwright 對照圖、指定私聊、/preview、/stop 與三平台測試流程。
+
 ### 修正 (Fixed)
 
 - **對話歷史現在真的會被送給模型**：`buildPrompt` 收下 `history` 卻從未使用，導致模型看不到任何上下文。改以 `buildMessages` 組出 `messages` 陣列，並加入 role 白名單與內容型別檢查。
@@ -27,7 +31,7 @@
 
 ### 變更 (Changed)
 
-- 預覽版規劃改由 OpenCode 統一管理供應商與模型。現行 MiniMax 直連程式與啟動方式尚未變更。
+- 預覽版改由 OpenCode 管理供應商與模型，移除 MiniMax 直連聊天、舊 CLI、/reset 和 /test409。啟動時必須指定 TELEGRAM_CHAT_ID。舊 SQLite 資料保持原狀。
 - README 加入獨立原型的網頁前後截圖與整合計畫，保留主程式的 MiniMax 啟動說明。同步更新示範頁藍圖、Telegram 排障步驟與安全檢查範圍。
 - `AGENTS.md` 全面重寫：改以 MiniMax API 直連架構為準，移除 OpenCode CLI、`IPC_DIR`、`OPENCODE_PATH` 等已不存在的說明，並補上架構要點與現行測試現況。
 - `SECURITY_TODO.md` 改為狀態清單，標記已解決項目（命令注入、速率限制、輸入驗證、鎖檔安全）並保留待處理項目。

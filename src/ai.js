@@ -1,140 +1,70 @@
-const http = require('http');
-const https = require('https');
-const logger = require('./logger');
+const { execFile } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const { promisify } = require('node:util');
 
-const API_PATH = 'v1/text/chatcompletion_v2';
-const DEFAULT_BASE_URL = 'https://api.minimax.io';
-const DEFAULT_MODEL = 'MiniMax-M3';
-const REQUEST_TIMEOUT_MS = 60000;
-const ALLOWED_ROLES = new Set(['user', 'assistant']);
-
-/**
- * 將對話歷史與當前訊息組成 MiniMax `messages` 陣列。
- * 歷史若含不合法的 role 或空內容會被略過，避免送出無效的請求主體。
- */
-function buildMessages(message, history) {
-    const messages = [];
-
-    if (Array.isArray(history)) {
-        for (const entry of history) {
-            if (!entry) continue;
-            if (!ALLOWED_ROLES.has(entry.role)) continue;
-            if (typeof entry.content !== 'string' || entry.content.length === 0) continue;
-            messages.push({ role: entry.role, content: entry.content });
+function executable() {
+    if (process.env.OPENCODE_BIN) return process.env.OPENCODE_BIN;
+    if (process.platform !== 'win32') return 'opencode';
+    // npm 的 cmd 包裝器需要 Shell。直接找原生執行檔，避免把訊息當成命令。
+    for (const dir of process.env.PATH.split(path.delimiter)) {
+        if (!path.isAbsolute(dir)) continue;
+        for (const file of ['opencode.exe', 'node_modules/@opencode/cli/bin/opencode.exe']) {
+            const bin = path.join(dir, file);
+            if (fs.existsSync(bin)) return bin;
         }
     }
-
-    messages.push({ role: 'user', content: message });
-    return messages;
+    return 'opencode.exe';
 }
 
-/**
- * 解析 API 端點。保留 MINIOC_BASE_URL 的路徑前綴、連接埠與協定。
- * 允許兩種設定慣例：
- *   1. 只給服務根網址（或帶代理前綴），由本函式附加 API_PATH。
- *   2. 直接給完整端點（結尾即為 API_PATH），此時原樣使用。
- */
-function resolveEndpoint(baseURL) {
-    const value = (baseURL || DEFAULT_BASE_URL).trim();
-    const withoutTrailingSlash = value.replace(/\/+$/, '');
-
-    if (withoutTrailingSlash.endsWith(API_PATH)) {
-        return new URL(withoutTrailingSlash);
+function parseResult(stdout, session) {
+    const events = stdout.trim().split(/\r?\n/).map(line => JSON.parse(line));
+    const id = events.find(event => event.sessionID)?.sessionID;
+    if (events.some(event => event.type === 'error')) throw Error('model');
+    if (!id || (session && session !== id) ||
+        events.some(event => /tool|permission/.test(event.type))) {
+        throw Error('agent');
     }
-
-    return new URL(API_PATH, `${withoutTrailingSlash}/`);
-}
-
-function buildRequestOptions(url, apiKey, body) {
-    const options = {
-        hostname: url.hostname,
-        path: url.pathname + url.search,
-        method: 'POST',
-        headers: {
-            'Authorization': `Bearer ${apiKey}`,
-            'Content-Type': 'application/json',
-            'Content-Length': Buffer.byteLength(body)
-        },
-        timeout: REQUEST_TIMEOUT_MS
-    };
-
-    if (url.port) {
-        options.port = url.port;
+    const html = events.filter(event => event.type === 'text')
+        .map(event => event.part.text).join('').trim()
+        .replace(/^```html\s*/i, '').replace(/\s*```$/, '').trim();
+    if (!/^<!doctype html>\s*<html\b[\s\S]*<body\b[\s\S]*<\/body>\s*<\/html>$/i.test(html) ||
+        html.length > 16000 || /<(script|iframe|object|embed|form|base)\b|http-equiv/i.test(html)) {
+        throw Error('html');
     }
-
-    return options;
+    return { html, session: id };
 }
 
-function callMiniMaxAPI(apiKey, baseURL, model, messages) {
-    return new Promise((resolve, reject) => {
-        let url;
-        try {
-            url = resolveEndpoint(baseURL);
-        } catch (e) {
-            reject(new Error(`Invalid MINIOC_BASE_URL: ${baseURL}`));
-            return;
+async function generate(current, request, session) {
+    const prompt = [
+        'Only output a full static HTML page, no tools, no commands, no Markdown.',
+        'Start with <!doctype html><html>, include head, UTF-8, inline CSS and explicit body.',
+        'Close body and html. No scripts, forms, links or external resources. Fit 1000x620.',
+        'Apply only the visual changes requested. Preserve all other details.',
+        'Current HTML:', current, 'Design request:', request,
+    ].join('\n');
+    const args = ['run', '--standalone', '--format', 'json'];
+    if (session) args.push('--session', session);
+    args.push(prompt);
+    const env = { ...process.env };
+    for (const key of Object.keys(env)) {
+        if (/^(TELEGRAM_|MINIOC_|OPENCODE_CONFIG$|OPENCODE_CONFIG_CONTENT$)/i.test(key)) {
+            delete env[key];
         }
-
-        // 依協定選擇傳輸模組，讓 http:// 端點（本機代理、mock server）也能運作
-        const transport = url.protocol === 'http:' ? http : https;
-        const postData = JSON.stringify({ model, messages });
-
-        const req = transport.request(buildRequestOptions(url, apiKey, postData), (res) => {
-            let data = '';
-            res.on('data', (chunk) => data += chunk);
-            res.on('end', () => {
-                try {
-                    const result = JSON.parse(data);
-                    if (result.base_resp?.status_code && result.base_resp.status_code !== 0) {
-                        reject(new Error(`MiniMax API error: ${result.base_resp.status_msg}`));
-                        return;
-                    }
-                    const answer = result.choices?.[0]?.message?.content || result.reply;
-                    if (answer) {
-                        resolve(answer);
-                    } else {
-                        resolve(data);
-                    }
-                } catch (e) {
-                    reject(new Error(`Failed to parse API response: ${e.message}`));
-                }
-            });
-        });
-
-        req.on('error', reject);
-        req.on('timeout', () => {
-            req.destroy();
-            reject(new Error('API request timed out'));
-        });
-
-        req.write(postData);
-        req.end();
+    }
+    const run = promisify(execFile)(executable(), args, {
+        cwd: path.join(__dirname, '../demo'),
+        timeout: 150000, maxBuffer: 2000000, windowsHide: true, env,
     });
-}
-
-async function processMessage(userId, message, history) {
-    const apiKey = process.env.MINIOC_API_KEY;
-    const baseURL = process.env.MINIOC_BASE_URL || DEFAULT_BASE_URL;
-    const model = process.env.MINIOC_MODEL || DEFAULT_MODEL;
-
-    if (!apiKey) {
-        throw new Error('MINIOC_API_KEY is not set in .env');
-    }
-
-    const messages = buildMessages(message, history);
-
-    logger.info(`Processing message for user ${userId} (${messages.length} message(s) in context)`);
-    logger.debug(`API - BASE_URL: ${baseURL}`);
-    logger.debug(`API - MODEL: ${model}`);
-
+    run.child.stdin.end();
+    let stdout;
     try {
-        const response = await callMiniMaxAPI(apiKey, baseURL, model, messages);
-        logger.success(`AI response received for user ${userId}`);
-        return response;
+        ({ stdout } = await run);
     } catch (error) {
-        logger.error(`AI API error: ${error.message}`);
-        throw error;
+        // execFile 的錯誤會包含完整提示詞，不可轉傳或寫入日誌。
+        throw Error(error.killed ? 'timeout' : 'model');
     }
+    return parseResult(stdout, session);
 }
 
-module.exports = { processMessage, buildMessages, resolveEndpoint, callMiniMaxAPI };
+module.exports = { generate, parseResult };
